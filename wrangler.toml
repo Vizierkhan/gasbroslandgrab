@@ -1,6 +1,7 @@
 # Cloudflare Worker for Land Play: password check and owner phone lookup.
 # Secrets (PASSCODE, TRACERFY_KEY) are set in the Cloudflare dashboard, never here.
-name = "land-play"
+name = "gasbroslandgrab"
 main = "worker/src/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
+preview_urls = false

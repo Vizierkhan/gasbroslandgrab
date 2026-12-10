@@ -185,14 +185,15 @@ async function drawLines(){
 }
 map.on('moveend',drawLines);drawLines();
 
-const RELAY='';
+const RELAY='https://gasbroslandgrab.orange-art-f8fd.workers.dev';
 const store={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},set:(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}};
 const RELAY_URL=()=>RELAY.replace(/\/+$/,'');
 const passOK=async p=>{const r=await fetch(RELAY_URL()+'/check',{method:'POST',headers:{'X-Passcode':p}});return r.status};
 if(RELAY){
  const g=$('#gate'),saved=store.get('pm_pass');
  const lock=()=>{g.hidden=false;setTimeout(()=>$('#gp').focus(),50)};
- if(!saved)lock();else passOK(saved).then(st=>{if(st===401){store.set('pm_pass','');lock()}}).catch(()=>{});
+ // Show the lock only once the password is set in Cloudflare (a 503 means it isn't yet).
+ passOK(saved||'-').then(st=>{if(st===200)return;if(st===401){store.set('pm_pass','');lock()}}).catch(()=>{if(!saved)lock()});
  $('#gf').onsubmit=async e=>{e.preventDefault();const p=clean($('#gp').value),err=$('#gerr'),b=$('#gbtn');
   if(!p){err.textContent='Type the password first.';return}
   b.disabled=true;b.textContent='Checking\u2026';err.textContent='';
