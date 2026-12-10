@@ -10,8 +10,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#2684e6">
-<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
-<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=2">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=3">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=3">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="claude:search" content="Land Play is a phone-friendly property line map for metro Atlanta. Tap a parcel to see its owner, acreage, parcel ID and, where the county publishes them, values and last sale. Search by address or owner name, switch between street and satellite views, and jump to your location. Works like a free LandGlide-style parcel viewer built on county GIS data.">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -81,18 +81,20 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border
 .warn{background:#fff3c4;color:#5a4300;border-radius:10px;padding:8px 10px;font-size:14px;margin:8px 0}
 .close{position:absolute;right:10px;top:8px;width:44px;height:44px;border:0;background:none;color:var(--ink);font-size:26px;cursor:pointer}
 .logo{width:48px;height:48px;border-radius:12px;box-shadow:var(--sh);flex:none}
-.gate{position:fixed;inset:0;z-index:3000;background:var(--bg);display:grid;place-items:center;padding:24px}
+.gate{position:fixed;inset:0;z-index:3000;background:#0e1a25;color:#fff;display:flex;flex-direction:column;align-items:center;overflow:auto;transition:opacity .4s ease}
 .gate[hidden]{display:none}
-.gate form{width:100%;max-width:340px;text-align:center}
-.gate img{width:120px;height:120px;border-radius:26px;box-shadow:var(--sh)}
-.gate h1{font-size:28px;margin:14px 0 4px}
-.gate p{color:var(--mut);margin:0 0 16px}
-.gate input{width:100%;height:50px;border:1px solid var(--line);border-radius:12px;padding:0 14px;font:18px "Hanken Grotesk",sans-serif;background:var(--bg);color:var(--ink);text-align:center}
-.gate input:focus{outline:3px solid var(--org)}
-.gate .btn{width:100%;margin-top:10px;box-shadow:none}
-.gate .chk{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:12px;font-size:15px}
+.gate.out{opacity:0;pointer-events:none}
+.gate .art{width:100%;max-width:560px;display:block;margin:max(env(safe-area-inset-top),0px) auto 0;aspect-ratio:580/597;object-fit:cover}
+.gate form{width:100%;max-width:340px;text-align:center;padding:20px 24px calc(env(safe-area-inset-bottom) + 24px)}
+.gate form[hidden]{display:none}
+.gate p{color:#d7dde4;margin:0 0 14px}
+.gate input{width:100%;height:50px;border:1px solid #3a4652;border-radius:12px;padding:0 14px;font:18px "Hanken Grotesk",sans-serif;background:#fff;color:#141414;text-align:center}
+.gate input:focus{outline:3px solid #e2231a}
+.gate .btn{width:100%;margin-top:10px;box-shadow:none;background:#e2231a;color:#fff}
+.gate .chk{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:12px;font-size:15px;color:#fff}
 .gate .chk input{width:20px;height:20px}
-.gate .err{color:#c22;margin:10px 0 0;min-height:1.5em}
+.gate .err{color:#ffb4ae;margin:10px 0 0;min-height:1.5em}
+@media(prefers-reduced-motion:reduce){.gate{transition:none}}
 .leaflet-container{font-family:"Hanken Grotesk",sans-serif}
 .me{width:16px;height:16px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
 </style>
@@ -102,7 +104,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border
 <div id="map" role="application" aria-label="Land Play parcel map"></div>
 <div class="top">
   <form class="bar" id="f" autocomplete="off">
-    <img class="logo" src="apple-touch-icon.png?v=2" alt="Land Play" width="48" height="48">
+    <img class="logo" src="apple-touch-icon.png?v=3" alt="Land Play" width="48" height="48">
     <input id="q" type="search" placeholder="Address, owner name, or parcel ID" aria-label="Search">
     <button class="btn" type="submit">Search</button>
   </form>
@@ -113,9 +115,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border
   <button class="fab" id="lay" aria-label="Switch street or satellite view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg></button>
 </div>
 <div class="chip" id="chip">Zoom in to see property lines</div>
-<div class="gate" id="gate" hidden><form id="gf" autocomplete="off">
-  <img src="icon-512.png?v=2" alt="">
-  <h1>Land Play</h1>
+<div class="gate" id="gate"><img class="art" src="splash.jpg?v=1" alt="Land Play"><form id="gf" autocomplete="off" hidden>
   <p>Type the password to open the map.</p>
   <input type="password" id="gp" autocomplete="current-password" aria-label="Password">
   <label class="chk"><input type="checkbox" id="grem" checked> Remember on this phone</label>
@@ -189,16 +189,19 @@ const RELAY='https://gasbroslandgrab.orange-art-f8fd.workers.dev';
 const store={get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},set:(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}};
 const RELAY_URL=()=>RELAY.replace(/\/+$/,'');
 const passOK=async p=>{const r=await fetch(RELAY_URL()+'/check',{method:'POST',headers:{'X-Passcode':p}});return r.status};
-if(RELAY){
- const g=$('#gate'),saved=store.get('pm_pass');
- const lock=()=>{g.hidden=false;setTimeout(()=>$('#gp').focus(),50)};
- // Show the lock only once the password is set in Cloudflare (a 503 means it isn't yet).
- passOK(saved||'-').then(st=>{if(st===200)return;if(st===401){store.set('pm_pass','');lock()}}).catch(()=>{if(!saved)lock()});
+{
+ // Opening screen: shows for a moment on launch, then fades into the map unless the password is needed.
+ const g=$('#gate'),saved=store.get('pm_pass'),t0=Date.now();
+ const openMap=(wait=true)=>setTimeout(()=>{g.classList.add('out');setTimeout(()=>{g.hidden=true},450)},wait?Math.max(0,1300-(Date.now()-t0)):0);
+ const lock=()=>{$('#gf').hidden=false;setTimeout(()=>$('#gp').focus(),50)};
+ // The lock is on only once the password is set in Cloudflare (a 503 means it isn't yet).
+ if(!RELAY)openMap();
+ else passOK(saved||'-').then(st=>{if(st===401){store.set('pm_pass','');lock()}else openMap()}).catch(()=>{saved?openMap():lock()});
  $('#gf').onsubmit=async e=>{e.preventDefault();const p=clean($('#gp').value),err=$('#gerr'),b=$('#gbtn');
   if(!p){err.textContent='Type the password first.';return}
   b.disabled=true;b.textContent='Checking\u2026';err.textContent='';
   try{const st=await passOK(p);
-   if(st===200){if($('#grem').checked)store.set('pm_pass',p);else sessionStorage.setItem('pm_pass_s',p);$('#gp').value='';g.hidden=true}
+   if(st===200){if($('#grem').checked)store.set('pm_pass',p);else sessionStorage.setItem('pm_pass_s',p);$('#gp').value='';openMap(false)}
    else if(st===401)err.textContent='That password didn\u2019t work.';
    else err.textContent='The password check isn\u2019t answering. Try again in a minute.'}
   catch(x){err.textContent='Couldn\u2019t reach the password check. Check your signal.'}
