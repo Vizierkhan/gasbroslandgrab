@@ -154,6 +154,7 @@ function show(c,feat){
  ${n.note?`<p class="note">${esc(n.note)}</p>`:''}<p class="note">Source: ${esc(c.name)} County GIS. County records can lag recent sales by weeks.</p>`;
  $('#cp').onclick=async e=>{try{await navigator.clipboard.writeText(clean(n.pid));e.target.textContent='Copied'}catch(x){e.target.textContent=clean(n.pid)}};
  $('#sheet').classList.add('on');
+ if(innerWidth<900){const y=map.latLngToContainerPoint(ll).y,t=Math.round(innerHeight*.22);if(y>innerHeight*.36)map.panBy([0,y-t])}
 }
 function msg(t){$('#det').innerHTML=`<p class="note" style="font-size:15px;color:var(--ink)">${esc(t)}</p>`;$('#sheet').classList.add('on')}
 $('#x').onclick=()=>{$('#sheet').classList.remove('on');pick.clearLayers()};
