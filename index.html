@@ -164,9 +164,10 @@ const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Worl
 let base=((()=>{try{return localStorage.getItem('pm_base')}catch(e){return ''}})()==='sat'?sat:streets).addTo(map);
 try{const v=JSON.parse(localStorage.getItem('pm_view')||'null');if(v)map.setView([v.lat,v.lng],v.z)}catch(e){}
 
-const lineStyle=()=>base===sat?{color:'#ffe600',weight:2.5,opacity:1,fill:false,interactive:false}:{color:'#ff6a00',weight:1.5,opacity:1,fill:false,interactive:false};
+const lineStyle=()=>base===sat?{color:'#ffee00',weight:2.5,opacity:1,fill:false,interactive:false}:{color:'#ff6a00',weight:1.5,opacity:1,fill:false,interactive:false};
 const lines=L.geoJSON(null,{style:()=>lineStyle()}).addTo(map);
-const pick=L.geoJSON(null,{style:()=>({color:'#141414',weight:3,fillColor:'#ffe600',fillOpacity:.45})}).addTo(map);
+const pickStyle=()=>base===sat?{color:'#ff2bd6',weight:4,opacity:1,fillColor:'#ff2bd6',fillOpacity:.18}:{color:'#141414',weight:3,opacity:1,fillColor:'#ffe600',fillOpacity:.45};
+const pick=L.geoJSON(null,{style:()=>pickStyle()}).addTo(map);
 let me=null,ac=null;
 
 const inView=(c,b)=>!(b.getEast()<c.bb[0]||b.getWest()>c.bb[2]||b.getNorth()<c.bb[1]||b.getSouth()>c.bb[3]);
@@ -336,7 +337,7 @@ $('#loc').onclick=()=>{
   if(me)me.setLatLng(ll);else me=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[16,16]})}).addTo(map);
   map.setView(ll,18);at(ll)},()=>msg('Location is off for this page. Allow location in your browser settings and tap the button again.'),{enableHighAccuracy:true,timeout:12000});
 };
-$('#lay').onclick=()=>{map.removeLayer(base);base=base===streets?sat:streets;base.addTo(map);lines.setStyle(lineStyle());try{localStorage.setItem('pm_base',base===sat?'sat':'')}catch(e){}};
+$('#lay').onclick=()=>{map.removeLayer(base);base=base===streets?sat:streets;base.addTo(map);lines.setStyle(lineStyle());pick.setStyle(pickStyle());try{localStorage.setItem('pm_base',base===sat?'sat':'')}catch(e){}};
 }
 </script>
 </body>
