@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>gasbroslandgrab</title>
+<meta name="claude:search" content="A phone-friendly property line map for metro Atlanta. Tap a parcel to see its owner, acreage, parcel ID and, where the county publishes them, values and last sale. Search by address or owner name, switch between street and satellite views, and jump to your location. Works like a free LandGlide-style parcel viewer built on county GIS data.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a field surveyor's tool, quick and plain, used one-handed at a curb.
+   IDEA: a plat map with stakes: orange boundary lines over the ground, a survey tag for the chosen lot.
+   PICTURE: the map itself, full screen; the selected parcel in safety yellow.
+   COLOUR and TYPE: white and black panels, survey orange lines, safety yellow selection; Hanken Grotesk.
+   LAYOUT: search on top, round buttons on the right, details in a bottom sheet that scrolls. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#161616);--ink:light-dark(#141414,#f2f2f2);--mut:light-dark(#5c5c5c,#a8a8a8);--line:light-dark(#e3e3e0,#2e2e2e);--org:#ff6a00;--yel:#ffe600;--sh:0 6px 24px rgba(0,0,0,.18)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden}
+#map{position:fixed;inset:0;background:#d8d8d4}
+.top{position:fixed;left:0;right:0;top:0;padding:max(env(safe-area-inset-top),10px) 12px 0;z-index:1000;pointer-events:none}
+.bar{display:flex;gap:8px;max-width:640px;margin:0 auto;pointer-events:auto}
+.bar input{flex:1;height:48px;border:1px solid var(--line);border-radius:12px;padding:0 14px;font:16px "Hanken Grotesk",sans-serif;background:var(--bg);color:var(--ink);box-shadow:var(--sh)}
+.bar input:focus{outline:3px solid var(--org);outline-offset:0}
+.btn{height:48px;min-width:48px;border:0;border-radius:12px;background:var(--ink);color:var(--bg);font:500 15px "Hanken Grotesk",sans-serif;padding:0 14px;cursor:pointer;box-shadow:var(--sh)}
+.btn:focus-visible,.fab:focus-visible,.res button:focus-visible{outline:3px solid var(--org);outline-offset:2px}
+.res{max-width:640px;margin:8px auto 0;background:var(--bg);border-radius:12px;box-shadow:var(--sh);max-height:45vh;overflow:auto;pointer-events:auto}
+.res:empty{display:none}
+.res button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);padding:12px 14px;font:15px/1.35 "Hanken Grotesk",sans-serif;cursor:pointer}
+.res small{display:block;color:var(--mut);font-size:13px}
+.res p{margin:0;padding:12px 14px;color:var(--mut);font-size:14px}
+.fabs{position:fixed;right:12px;top:calc(max(env(safe-area-inset-top),10px) + 64px);display:flex;flex-direction:column;gap:10px;z-index:900}
+.fab{width:48px;height:48px;border-radius:50%;border:0;background:var(--bg);color:var(--ink);box-shadow:var(--sh);display:grid;place-items:center;cursor:pointer}
+.fab svg{width:22px;height:22px}
+.chip{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 18px);background:var(--ink);color:var(--bg);font-size:14px;padding:8px 14px;border-radius:99px;z-index:800;white-space:nowrap;box-shadow:var(--sh)}
+.chip[hidden]{display:none}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:1100;background:var(--bg);border-radius:18px 18px 0 0;box-shadow:0 -6px 30px rgba(0,0,0,.25);max-height:62vh;overflow:auto;padding:8px 18px calc(env(safe-area-inset-bottom) + 18px);transform:translateY(105%);transition:transform .25s ease}
+.sheet.on{transform:none}
+@media(prefers-reduced-motion:reduce){.sheet{transition:none}}
+@media(min-width:900px){.sheet{left:auto;right:16px;bottom:16px;width:400px;border-radius:18px;max-height:80vh}}
+.grip{width:40px;height:5px;border-radius:3px;background:var(--line);margin:4px auto 10px}
+.tag{display:inline-block;background:var(--yel);color:#141414;font-weight:700;font-size:13px;padding:3px 10px;border-radius:6px}
+.sheet h2{font-size:22px;line-height:1.15;margin:10px 0 2px;text-wrap:balance}
+.sheet .own{font-size:17px;font-weight:500;margin:0}
+.sheet .mail{color:var(--mut);font-size:14px;margin:0 0 12px}
+dl.kv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px;margin:0 0 14px}
+dl.kv div{border-top:1px solid var(--line);padding-top:6px}
+dl.kv dt{font-size:13px;color:var(--mut)}dl.kv dd{margin:0;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px}
+.acts .btn{box-shadow:none;height:44px;display:inline-flex;align-items:center;text-decoration:none}
+.acts .ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+details{border-top:1px solid var(--line);padding-top:8px}
+summary{cursor:pointer;font-weight:500;min-height:36px}
+table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border-bottom:1px solid var(--line);vertical-align:top}td:first-child{color:var(--mut);width:42%;padding-right:8px}td:last-child{overflow-wrap:anywhere}
+.note{color:var(--mut);font-size:13px;margin:10px 0 0}
+.close{position:absolute;right:10px;top:8px;width:44px;height:44px;border:0;background:none;color:var(--ink);font-size:26px;cursor:pointer}
+.leaflet-container{font-family:"Hanken Grotesk",sans-serif}
+.me{width:16px;height:16px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+</head>
+<body>
+<div id="map" role="application" aria-label="gasbroslandgrab parcel map"></div>
+<div class="top">
+  <form class="bar" id="f" autocomplete="off">
+    <input id="q" type="search" placeholder="Address, owner name, or parcel ID" aria-label="Search">
+    <button class="btn" type="submit">Search</button>
+  </form>
+  <div class="res" id="res" aria-live="polite"></div>
+</div>
+<div class="fabs">
+  <button class="fab" id="loc" aria-label="Go to my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+  <button class="fab" id="lay" aria-label="Switch street or satellite view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg></button>
+</div>
+<div class="chip" id="chip">Zoom in to see property lines</div>
+<section class="sheet" id="sheet" aria-live="polite"><div class="grip"></div><button class="close" id="x" aria-label="Close">×</button><div id="det"></div></section>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clean=v=>v==null?'':String(v).replace(/\s+/g,' ').trim();
+const money=v=>{const n=Number(v);return v!=null&&v!==''&&isFinite(n)&&n>0?'$'+n.toLocaleString('en-US',{maximumFractionDigits:0}):''};
+const acres=v=>{const n=Number(v);return n>0?n.toFixed(n<1?3:2)+' ac':''};
+const ymd=v=>{const s=clean(v);if(/^\d{8}$/.test(s))return s.slice(4,6)+'/'+s.slice(6)+'/'+s.slice(0,4);if(/^\d{12,}$/.test(s)){const d=new Date(Number(s));return d.toLocaleDateString('en-US')}return s};
+const safeLink=(u,host)=>{try{const x=new URL(clean(u));return x.protocol==='https:'&&x.hostname===host?x.href:''}catch(e){return ''}};
+
+const COUNTIES=[
+ {name:'Fulton',url:'https://gismaps.fultoncountyga.gov/arcgispub/rest/services/OpenData/Tax_Parcels/MapServer/0',bb:[-84.86,33.49,-84.09,34.19],
+  addr:'Address',owner:'Owner',pid:'ParcelID',
+  norm:a=>({pid:a.ParcelID,addr:a.Address,owner:a.Owner,mail:[a.OwnerAddr1,a.OwnerAddr2].map(clean).filter(Boolean).join(', '),
+   kv:[['Acreage',acres(a.LandAcres)],['Land use code',a.LUCode],['Class',a.ClassCode],['Living units',a.LivUnits],['Tax district',a.TaxDist],['Tax year',a.TaxYear],['Subdivision',a.Subdiv]],
+   link:['Fulton assessor site','https://www.fultoncountyga.gov/boardofassessors'],note:'Fulton’s free data has no values or sales. Copy the parcel ID into the assessor’s property search for those.'})},
+ {name:'Clayton',url:'https://gis.claytoncountyga.gov/server/rest/services/TaxAssessor/Parcels/MapServer/0',bb:[-84.47,33.34,-84.27,33.66],
+  addr:'SITEADDRES',owner:'OWNERNME',pid:'PARCELID',
+  norm:a=>({pid:a.PARCELID,addr:[a.SITEADDRES,a.SITECITY].map(clean).filter(Boolean).join(', '),owner:a.OWNERNME,mail:[a.PSTLADDRES,a.PSTLCITY,a.PSTLSTATE,a.PSTLZIP5].map(clean).filter(Boolean).join(', '),
+   kv:[['Acreage',acres(a.ACERAGE)],['Appraised value',money(a.APPRVAL)],['Assessed value',money(a.ASSESSVAL)],['Last sale',ymd(a.SALEDATE)],['Sale price',money(a.SALEPRICE)],['Year built',clean(a.YEARBUILT)==='0'?'':a.YEARBUILT],['Square feet',Number(a.SQRFT)>0?Number(a.SQRFT).toLocaleString():''],['Land use',a.LANDUSED],['Zoning',a.ZONE],['Deed book/page',a.CURRENTDEEDBOOK?a.CURRENTDEEDBOOK+' / '+a.CURRENTDEEDPAGE:''],['Flood plain',a.FLOODPLAIN],['Tax delinquent',a.DELINQUENT]],
+   link:['Clayton property card',safeLink(a.PROPCARD,'publicaccess.claytoncountyga.gov')]})},
+ {name:'DeKalb',url:'https://dcgis.dekalbcountyga.gov/mapping/rest/services/TaxParcels/MapServer/0',bb:[-84.36,33.60,-84.01,33.98],
+  addr:'SITEADDRESS',owner:'OWNERNME1',pid:'PARCELID',
+  norm:a=>({pid:a.PARCELID,addr:a.SITEADDRESS,owner:[a.OWNERNME1,a.OWNERNME2].map(clean).filter(Boolean).join(' & '),mail:[a.PSTLADDRESS,a.PSTLCITYSTATEZIP].map(clean).filter(Boolean).join(', '),
+   kv:[['Acreage',acres(a.ACREAGE)],['Appraised value',money(a.TOTAPR1)],['Assessed value',money(a.CNTASSDVAL)],['Class',a.CLASSDSCRP],['Zoning',a.ZONING],['Land use',a.LANDUSE],['Tax district',a.CVTTXDSCRP],['Frontage',a.FRONTAGE]],
+   link:null})},
+ {name:'Cobb',url:'https://gis.cobbcounty.gov/gisserver/rest/services/tax/taxassessorsdaily/MapServer/0',bb:[-84.74,33.74,-84.37,34.09],
+  addr:'SITUS_ADDR',owner:'OWNER_NAM1',pid:'PIN',
+  norm:a=>({pid:a.PIN||a.PARID,addr:a.SITUS_ADDR,owner:a.OWNER_NAM1,mail:'',kv:[],link:null})}
+];
+const ELSEWHERE='Gwinnett and Henry don’t publish a free parcel feed, so use the Gwinnett tax assessor’s property search or Henry’s qPublic site for those.';
+
+const map=L.map('map',{zoomControl:false,tap:true}).setView([33.6607,-84.4102],16);
+L.control.zoom({position:'bottomleft'}).addTo(map);
+const streets=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'});
+const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagery &copy; Esri'});
+let base=streets.addTo(map);
+try{const v=JSON.parse(localStorage.getItem('pm_view')||'null');if(v)map.setView([v.lat,v.lng],v.z)}catch(e){}
+
+const lines=L.geoJSON(null,{style:()=>({color:'#ff6a00',weight:1.5,fill:false,interactive:false})}).addTo(map);
+const pick=L.geoJSON(null,{style:()=>({color:'#141414',weight:3,fillColor:'#ffe600',fillOpacity:.45})}).addTo(map);
+let me=null,ac=null;
+
+const inView=(c,b)=>!(b.getEast()<c.bb[0]||b.getWest()>c.bb[2]||b.getNorth()<c.bb[1]||b.getSouth()>c.bb[3]);
+const hasPt=(c,p)=>p.lng>=c.bb[0]&&p.lng<=c.bb[2]&&p.lat>=c.bb[1]&&p.lat<=c.bb[3];
+async function q(c,params,signal){
+ const u=new URL(c.url+'/query');Object.entries({f:'geojson',outSR:4326,...params}).forEach(([k,v])=>u.searchParams.set(k,v));
+ const r=await fetch(u,{signal});if(!r.ok)throw new Error(c.name+' map server answered '+r.status);
+ const j=await r.json();if(j.error)throw new Error(c.name+': '+(j.error.message||'error'));return j;
+}
+
+async function drawLines(){
+ const z=map.getZoom();$('#chip').hidden=z>=16;
+ try{const ct=map.getCenter();localStorage.setItem('pm_view',JSON.stringify({lat:ct.lat,lng:ct.lng,z}))}catch(e){}
+ if(z<16){lines.clearLayers();return}
+ if(ac)ac.abort();ac=new AbortController();const b=map.getBounds(),sig=ac.signal;
+ const env=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()].map(n=>n.toFixed(6)).join(',');
+ const res=await Promise.allSettled(COUNTIES.filter(c=>inView(c,b)).map(c=>q(c,{geometry:env,geometryType:'esriGeometryEnvelope',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'OBJECTID',resultRecordCount:2000},sig)));
+ if(sig.aborted)return;lines.clearLayers();res.forEach(r=>{if(r.status==='fulfilled')lines.addData(r.value)});
+}
+map.on('moveend',drawLines);drawLines();
+
+function show(c,feat){
+ pick.clearLayers().addData(feat);const n=c.norm(feat.properties||{});
+ const kv=n.kv.filter(([,v])=>clean(v)!=='');
+ const raw=Object.entries(feat.properties||{}).filter(([k,v])=>clean(v)!==''&&!/shape|objectid|^_/i.test(k));
+ const link=n.link&&n.link[1]?`<a class="btn ghost" href="${esc(n.link[1])}" target="_blank" rel="noopener">${esc(n.link[0])}</a>`:'';
+ const ll=pick.getBounds().getCenter();
+ $('#det').innerHTML=`<span class="tag">${esc(c.name)} County</span>
+ <h2>${esc(clean(n.addr)||'No street address on file')}</h2>
+ <p class="own">${esc(clean(n.owner)||'Owner not listed')}</p>
+ <p class="mail">${n.mail?'Mails to '+esc(n.mail):''}</p>
+ <dl class="kv"><div><dt>Parcel ID</dt><dd>${esc(clean(n.pid))}</dd></div>${kv.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd title="${esc(clean(v))}">${esc(clean(v))}</dd></div>`).join('')}</dl>
+ <div class="acts"><button class="btn" id="cp">Copy parcel ID</button><a class="btn ghost" href="https://www.google.com/maps/search/?api=1&query=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}" target="_blank" rel="noopener">Directions</a>${link}</div>
+ <details><summary>Everything the county lists (${raw.length})</summary><table>${raw.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(clean(v))}</td></tr>`).join('')}</table></details>
+ ${n.note?`<p class="note">${esc(n.note)}</p>`:''}<p class="note">Source: ${esc(c.name)} County GIS. County records can lag recent sales by weeks.</p>`;
+ $('#cp').onclick=async e=>{try{await navigator.clipboard.writeText(clean(n.pid));e.target.textContent='Copied'}catch(x){e.target.textContent=clean(n.pid)}};
+ $('#sheet').classList.add('on');
+}
+function msg(t){$('#det').innerHTML=`<p class="note" style="font-size:15px;color:var(--ink)">${esc(t)}</p>`;$('#sheet').classList.add('on')}
+$('#x').onclick=()=>{$('#sheet').classList.remove('on');pick.clearLayers()};
+
+async function at(p){
+ const cs=COUNTIES.filter(c=>hasPt(c,p));if(!cs.length){msg('That spot is outside the counties this map covers (Fulton, Clayton, DeKalb, Cobb). '+ELSEWHERE);return}
+ msg('Looking up this parcel…');const errs=[];
+ for(const c of cs){try{const j=await q(c,{geometry:p.lng.toFixed(6)+','+p.lat.toFixed(6),geometryType:'esriGeometryPoint',inSR:4326,spatialRel:'esriSpatialRelIntersects',outFields:'*'});if(j.features&&j.features.length){show(c,j.features[0]);return}}catch(e){errs.push(e.message)}}
+ msg(errs.length?'The county map server did not answer: '+errs.join('; ')+'. Try again in a minute.':'No parcel here, likely a road or right of way.');
+}
+map.on('click',e=>{$('#res').innerHTML='';at(e.latlng)});
+
+$('#f').onsubmit=async e=>{
+ e.preventDefault();const raw=clean($('#q').value);const box=$('#res');if(!raw){box.innerHTML='';return}
+ const m=raw.match(/^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/);if(m){const p=L.latLng(+m[1],+m[2]);map.setView(p,18);box.innerHTML='';at(p);return}
+ const isPid=/^\d{2}[\s-]?\d{3}/.test(raw)&&/\d{5,}/.test(raw.replace(/\s/g,''));
+ const isAddr=!isPid&&/^\d+\s+\D/.test(raw);
+ const SKIP=/^(N|S|E|W|NE|NW|SE|SW|NORTH|SOUTH|EAST|WEST|AVE|AVENUE|ST|STREET|RD|ROAD|DR|DRIVE|LN|LANE|CT|COURT|BLVD|PKWY|PARKWAY|HWY|WAY|CIR|CIRCLE|PL|PLACE|TRL|TRAIL|TER|PLZ)$/;
+ let toks=(isAddr?raw.split(',')[0]:raw).toUpperCase().replace(/[%_'"\\]/g,' ').split(/[\s,.#]+/).filter(Boolean);
+ if(isAddr){const k=toks.filter((t,i)=>i===0||!SKIP.test(t));if(k.length>1)toks=k}
+ box.innerHTML='<p>Searching…</p>';
+ const jobs=COUNTIES.map(c=>{
+  const fld=isPid?c.pid:isAddr?c.addr:c.owner;
+  const where=`UPPER(${fld}) LIKE '%${toks.join('%')}%'`;
+  return q(c,{where,outFields:'*',resultRecordCount:15}).then(j=>(j.features||[]).map(f=>({c,f})));
+ });
+ const out=await Promise.allSettled(jobs);const hits=out.flatMap(r=>r.status==='fulfilled'?r.value:[]);
+ const down=out.map((r,i)=>r.status==='rejected'?COUNTIES[i].name:null).filter(Boolean);
+ window.__hits=hits;
+ box.innerHTML=(hits.length?hits.slice(0,40).map((h,i)=>{const n=h.c.norm(h.f.properties||{});return `<button data-i="${i}">${esc(clean(n.addr)||clean(n.pid))}<small>${esc(clean(n.owner))} · ${esc(h.c.name)}</small></button>`}).join(''):`<p>Nothing matched. Try fewer words, like the house number and street name only. ${esc(ELSEWHERE)}</p>`)+(down.length?`<p>Not reachable right now: ${esc(down.join(', '))}.</p>`:'');
+};
+$('#res').onclick=e=>{const b=e.target.closest('button[data-i]');if(!b)return;const h=window.__hits[+b.dataset.i];$('#res').innerHTML='';
+ if(!h.f.geometry){show(h.c,h.f);return}const g=L.geoJSON(h.f);map.fitBounds(g.getBounds(),{maxZoom:19,padding:[40,40]});show(h.c,h.f)};
+
+$('#loc').onclick=()=>{
+ if(!navigator.geolocation){msg('This browser can’t share your location.');return}
+ navigator.geolocation.getCurrentPosition(p=>{const ll=L.latLng(p.coords.latitude,p.coords.longitude);
+  if(me)me.setLatLng(ll);else me=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[16,16]})}).addTo(map);
+  map.setView(ll,18);at(ll)},()=>msg('Location is off for this page. Allow location in your browser settings and tap the button again.'),{enableHighAccuracy:true,timeout:12000});
+};
+$('#lay').onclick=()=>{map.removeLayer(base);base=base===streets?sat:streets;base.addTo(map)};
+}
+</script>
+</body>
+</html>
