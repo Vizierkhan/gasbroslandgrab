@@ -65,6 +65,8 @@ export default {
     let body;
     try { body = await request.json(); } catch { return json({ error: 'Bad request.' }, 400, origin); }
     const address = clip(body.address, 120), city = clip(body.city, 60), state = clip(body.state || 'GA', 2).toUpperCase(), zip = clip(body.zip, 10);
+    const first_name = clip(body.first_name, 40), last_name = clip(body.last_name, 40);
+    const byName = Boolean(first_name && last_name);
     if (!address || !city || !/^[A-Z]{2}$/.test(state)) return json({ error: 'Street address, city and state are needed.' }, 400, origin);
 
     const base = (env.TRACERFY_BASE || 'https://tracerfy.com/v1/api').replace(/\/+$/, '');
@@ -73,7 +75,7 @@ export default {
       r = await fetch(base + '/trace/lookup/', {
         method: 'POST',
         headers: { 'Authorization': 'Bearer ' + env.TRACERFY_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ address, city, state, ...(zip ? { zip } : {}), find_owner: true }),
+        body: JSON.stringify({ address, city, state, ...(zip ? { zip } : {}), ...(byName ? { first_name, last_name, find_owner: false } : { find_owner: true }) }),
       });
       data = await r.json().catch(() => ({}));
     } catch {
@@ -102,6 +104,7 @@ export default {
         number: String(ph.number ?? '').replace(/\D/g, '').slice(0, 15),
         type: clip(ph.type, 20),
         dnc: ph.dnc === true,
+        rank: Number(ph.rank) || 0,
       })).filter(ph => ph.number),
     }));
     return json({ hit: data.hit === true, credits: Number(data.credits_deducted) || 0, persons }, 200, origin);

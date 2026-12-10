@@ -74,6 +74,14 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border
 .ph .btn{box-shadow:none;margin-top:12px;height:44px}
 .who{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
 .who b{display:block;font-size:16px}
+.co{background:light-dark(#f4f4f2,#222);border-radius:12px;padding:10px 12px;margin:0 0 10px}
+.ph h4{font-size:15px;margin:14px 0 0}
+.byname{margin-top:14px}
+.flag.gray{background:light-dark(#ececec,#333);color:var(--mut)}
+.saved{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.saved .btn{margin-top:8px}
+.saved .ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+.warnbtn{border-color:#e2231a!important;color:#e2231a!important}
 .who.main{border:2px solid #e2231a}
 .who .tag{margin-bottom:6px}
 .num{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 0;border-top:1px solid var(--line)}
@@ -233,50 +241,89 @@ function rankPeople(ps,owner,mail){
  const strong=top.why.includes('name')||top.why.includes('mail');
  return {isCo,top,fam,others,label:!isCo&&strong?'Most likely owner':'Best guess'};
 }
+const isMobile=ph=>/mobile|wireless|cell/i.test(ph.type||'');
+const sortPhones=a=>(a||[]).slice().sort((x,y)=>(isMobile(y)-isMobile(x))||((x.rank||99)-(y.rank||99)));
 const fmtPhone=d=>d.length===10?`(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`:d.length===11&&d[0]==='1'?fmtPhone(d.slice(1)):d;
 async function townOf(ll){
  try{const u=new URL('https://nominatim.openstreetmap.org/reverse');Object.entries({format:'jsonv2',lat:ll.lat.toFixed(6),lon:ll.lng.toFixed(6),zoom:18,addressdetails:1}).forEach(([k,v])=>u.searchParams.set(k,v));
   const j=await (await fetch(u,{headers:{'Accept-Language':'en'}})).json();const a=j.address||{};return {city:a.city||a.town||a.village||a.hamlet||'',zip:(a.postcode||'').slice(0,5)}}catch(e){return {city:'',zip:''}}
 }
+const CACHE_IX='lp_cache_ix';
+const ckey=b=>'lp_c:'+[b.first_name,b.last_name,b.address,b.zip||b.city].map(v=>clean(v).toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim()).join('|');
+const cacheGet=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
+const cacheSet=(k,j)=>{try{localStorage.setItem(k,JSON.stringify({t:Date.now(),j}));let ix=JSON.parse(localStorage.getItem(CACHE_IX)||'[]').filter(x=>x!==k);ix.push(k);while(ix.length>300)localStorage.removeItem(ix.shift());localStorage.setItem(CACHE_IX,JSON.stringify(ix))}catch(e){}};
+const pkey=n=>'lp_p:'+[n.st,n.owner].map(v=>clean(v).toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim()).join('|');
+const whenStr=t=>{const d=new Date(t);return d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:d.getFullYear()===new Date().getFullYear()?undefined:'numeric'})};
 function phoneForm(n,ll){
  const box=$('#ph');
- if(!RELAY){box.innerHTML='<h3>Owner phone</h3><p class="note">Phone lookup isn\u2019t switched on yet. It starts working once the Tracerfy account and the private relay are set up.</p>';return}
+ if(!RELAY){box.innerHTML='<h3>Owner phone</h3><p class="note">Phone lookup isn’t switched on yet.</p>';return}
  const saved=store.get('pm_pass')||(()=>{try{return sessionStorage.getItem('pm_pass_s')||''}catch(e){return ''}})();
- box.innerHTML=`<h3>Owner phone</h3><p class="note" style="margin:0">Check the address, then tap Look up. A found number costs about 10 cents. No charge if nothing is found.</p>
+ const isCo=CO_WORDS.test(clean(n.owner).toUpperCase());
+ box.innerHTML=`<h3>Owner phone</h3>
+ ${isCo?`<div class="co"><p style="margin:0"><b>The owner is a company:</b> ${esc(clean(n.owner))}</p>
+  <p class="note" style="margin:6px 0 8px">To reach the person behind it, look the company up on the Georgia business search, find the registered agent or an officer, then put their name and address in <b>Look up a person</b> below.</p>
+  <div class="acts" style="margin:0"><a class="btn ghost" href="https://ecorp.sos.ga.gov/BusinessSearch" target="_blank" rel="noopener">Open Georgia business search</a><button class="btn ghost" id="pcopy" type="button">Copy company name</button></div></div>`:''}
+ <p class="note" style="margin:0">Each lookup is one tap and costs about 10 cents when it finds someone. No charge if nothing is found.</p>
+ ${saved?'':`<label for="ppass">Password</label><input type="password" id="ppass" autocomplete="current-password"><label class="chk"><input type="checkbox" id="prem" checked> Remember on this phone</label>`}
+ <h4>${isCo?'Who is tied to this property':'Look up the owner'}</h4>
  <label for="pst">Street address</label><input type="text" id="pst" value="${esc(clean(n.st))}">
  <div class="row"><div><label for="pcity">City</label><input type="text" id="pcity" value="${esc(clean(n.city))}"></div><div><label for="pzip">ZIP</label><input type="text" id="pzip" inputmode="numeric" value="${esc(clean(n.zip))}"></div></div>
- ${saved?'':`<label for="ppass">Password</label><input type="password" id="ppass" autocomplete="current-password"><label class="chk"><input type="checkbox" id="prem" checked> Remember on this phone</label>`}
- <button class="btn" id="pgo">Look up phone</button><div id="pout"></div>`;
- if(!clean(n.city))townOf(ll).then(t=>{const c=$('#pcity'),z=$('#pzip');if(c&&!c.value)c.value=t.city;if(z&&!z.value)z.value=t.zip});
- $('#pgo').onclick=async()=>{
-  const out=$('#pout'),btn=$('#pgo');const pass=saved||clean(($('#ppass')||{}).value);
-  const body={address:clean($('#pst').value),city:clean($('#pcity').value),state:'GA',zip:clean($('#pzip').value)};
+ <button class="btn" id="pgo">Look up phone</button>
+ <details class="byname"${isCo?' open':''}><summary>Look up a person</summary>
+  <p class="note" style="margin:4px 0 0">For a registered agent, officer or anyone else by name. Use their own address, for example the one listed on the business search.</p>
+  <div class="row"><div><label for="nfn">First name</label><input type="text" id="nfn" autocomplete="off"></div><div><label for="nln">Last name</label><input type="text" id="nln" autocomplete="off"></div></div>
+  <label for="nst">Their street address</label><input type="text" id="nst">
+  <div class="row"><div><label for="ncity">City</label><input type="text" id="ncity"></div><div><label for="nstate">State</label><input type="text" id="nstate" value="GA" maxlength="2"></div></div>
+  <label for="nzip">ZIP</label><input type="text" id="nzip" inputmode="numeric">
+  <button class="btn" id="ngo">Look up this person</button>
+ </details>
+ <div id="pout"></div>`;
+ if(!clean(n.city))townOf(ll).then(t=>{const c=$('#pcity'),z=$('#pzip');if(!c)return;const had=$('#pout').innerHTML;if(!c.value)c.value=t.city;if(z&&!z.value)z.value=t.zip;if(!had)showSaved()});
+ if($('#pcopy'))$('#pcopy').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(clean(n.owner)).then(()=>{$('#pcopy').textContent='Copied'}).catch(()=>{})};
+ async function run(btn,label,body,byName,force){
+  const out=$('#pout');const key=ckey(body),hit=cacheGet(key);
+  if(hit&&!force){render(hit.j,body,byName,hit.t,()=>run(btn,label,body,byName,true));return}
+  const pass=saved||clean(($('#ppass')||{}).value);
   if(!pass){out.innerHTML='<p class="warn">Type the password first.</p>';return}
   if(!body.address||!body.city){out.innerHTML='<p class="warn">The street address and city are both needed.</p>';return}
-  btn.disabled=true;btn.textContent='Looking up\u2026';out.innerHTML='';
+  if(byName&&(!body.first_name||!body.last_name)){out.innerHTML='<p class="warn">Type the person’s first and last name.</p>';return}
+  $('#pgo').disabled=$('#ngo').disabled=true;btn.textContent='Looking up…';out.innerHTML='';
   try{
    const r=await fetch(RELAY.replace(/\/+$/,'')+'/lookup',{method:'POST',headers:{'Content-Type':'application/json','X-Passcode':pass},body:JSON.stringify(body)});
    const j=await r.json().catch(()=>({}));
-   if(r.status===401){store.set('pm_pass','');out.innerHTML='<p class="warn">That password didn\u2019t work. Close this parcel and open it again to retype it.</p>';return}
-   if(!r.ok){out.innerHTML=`<p class="warn">${esc(j.error||'The lookup didn\u2019t work. Try again in a minute.')}</p>`;return}
+   if(r.status===401){store.set('pm_pass','');out.innerHTML='<p class="warn">That password didn’t work. Close this parcel and open it again to retype it.</p>';return}
+   if(!r.ok){out.innerHTML=`<p class="warn">${esc(j.error||'The lookup didn’t work. Try again in a minute.')}</p>`;return}
    if(!saved&&$('#prem')&&$('#prem').checked)store.set('pm_pass',pass);
    const ps=(j.persons||[]).filter(p=>p.phones&&p.phones.length||p.name);
-   if(!j.hit||!ps.length){out.innerHTML='<p class="note">No phone number found for this address. You weren\u2019t charged.</p>';return}
+   if(!j.hit||!ps.length){out.innerHTML=`<p class="note">No phone number found for this ${byName?'person at that address':'address'}. You weren\u2019t charged.</p>`;return}
+   cacheSet(key,j);if(!byName)store.set(pkey(n),key);render(j,body,byName,0,()=>run(btn,label,body,byName,true));
+  }catch(e){out.innerHTML='<p class="warn">Couldn\u2019t reach the lookup service. Check your signal and try again.</p>'}
+  finally{$('#pgo').disabled=$('#ngo').disabled=false;btn.textContent=label;out.scrollIntoView({block:'nearest'})}
+ }
+ function render(j,body,byName,savedAt,again){
+   const out=$('#pout');
+   const owner=byName?body.first_name+' '+body.last_name:n.owner,mail=byName?'':n.mail;
+   const ps=(j.persons||[]).filter(p=>p.phones&&p.phones.length||p.name);
    const card=(x,tag)=>{const p=x.p;return `<div class="who${tag?' main':''}">${tag?`<span class="tag">${esc(tag)}</span>`:''}<b>${esc(p.name||'Unnamed')}${p.age?` <span class="ok">age ${esc(p.age)}</span>`:''}</b>${p.owner?'<span class="ok">Tracerfy lists them as an owner</span>':''}${p.deceased?' <span class="flag">Listed as deceased</span>':''}
     ${tag&&x.why.length?`<p class="note" style="margin:2px 0 4px">${esc(['name','mail','owner'].filter(w=>x.why.includes(w)).map(w=>({name:'Name matches the county owner record',mail:'Mailing address matches the county record',owner:'Tracerfy lists them as an owner'})[w]).join('. '))}.</p>`:''}
     ${p.litigator?'<p class="warn">Tracerfy flags this person as someone who has sued over calls or texts. Be careful contacting them.</p>':''}
-    ${(p.phones||[]).map(ph=>`<div class="num"><a href="tel:+1${esc(ph.number.slice(-10))}">${esc(fmtPhone(ph.number))}</a><span class="ok">${esc(ph.type)}</span>${ph.dnc?'<span class="flag">Do Not Call list</span>':''}</div>`).join('')||'<p class="note">No phone numbers.</p>'}
+    ${sortPhones(p.phones).map((ph,k)=>`<div class="num"><a href="tel:+1${esc(ph.number.slice(-10))}">${esc(fmtPhone(ph.number))}</a>${isMobile(ph)?`<span class="ok">${k===0?'Mobile, try first':'Mobile'}</span>`:`<span class="flag gray">${esc(ph.type||'Other')}</span>`}${ph.dnc?'<span class="flag">Do Not Call list</span>':''}</div>`).join('')||'<p class="note">No phone numbers.</p>'}
     ${tag&&(p.emails||[]).length?`<p class="note" style="margin:4px 0 0">${p.emails.map(e=>`<a href="mailto:${esc(e)}">${esc(e)}</a>`).join('<br>')}</p>`:''}
     ${tag&&p.mail?`<p class="note" style="margin:4px 0 0">Mails to ${esc(p.mail)}</p>`:''}</div>`};
-   const rk=rankPeople(ps,n.owner,n.mail);
-   out.innerHTML=(rk.isCo?`<p class="note" style="margin:8px 0 0">The county lists the owner as a company: <b>${esc(clean(n.owner))}</b>. The person below is a best guess at who is behind it.</p>`:'')
+   const rk=rankPeople(ps,owner,mail);
+   out.innerHTML=(!byName&&rk.isCo?`<p class="note" style="margin:8px 0 0">The county lists the owner as a company: <b>${esc(clean(n.owner))}</b>. The person below is a best guess at who is behind it.</p>`:'')
     +card(rk.top,rk.label)
     +(rk.fam.length?`<h3 style="margin:14px 0 0">Related to them</h3>${rk.fam.map(x=>card(x)).join('')}`:'')
     +(rk.others.length?`<h3 style="margin:14px 0 0">${rk.fam.length?'Others':'Other people'} tied to this address</h3>${rk.others.map(x=>card(x)).join('')}`:'')
-    +'<p class="note">From Tracerfy. The order is my best guess from the county owner record. Numbers can be out of date. Numbers on the Do Not Call list shouldn’t get sales calls or texts.</p>';
-  }catch(e){out.innerHTML='<p class="warn">Couldn\u2019t reach the lookup service. Check your signal and try again.</p>'}
-  finally{btn.disabled=false;btn.textContent='Look up phone'}
- };
+    +'<p class="note">From Tracerfy. Mobile numbers are listed first, then by Tracerfy’s own ranking, so numbers lower down are more likely old. Numbers on the Do Not Call list shouldn’t get sales calls or texts.</p>'
+    +`<div class="saved"><p class="note" style="margin:0">${savedAt?`Saved on this phone from ${esc(whenStr(savedAt))}. Showing it again cost nothing.`:'Saved on this phone, so opening this again won\u2019t charge you.'}</p><button class="btn ghost" type="button" id="again">Look up again</button></div>`;
+   const ag=$('#again');ag.onclick=()=>{if(ag.dataset.sure){again()}else{ag.dataset.sure=1;ag.textContent='Tap again to confirm. This charges again';ag.classList.add('warnbtn')}};
+   out.scrollIntoView({block:'nearest'});
+ }
+ const showSaved=()=>{const h=n.st&&(cacheGet(store.get(pkey(n)))||cacheGet(ckey({address:$('#pst').value,city:$('#pcity').value,zip:$('#pzip').value})));if(h)render(h.j,{address:$('#pst').value,city:$('#pcity').value,state:'GA',zip:$('#pzip').value},false,h.t,()=>run($('#pgo'),'Look up phone',{address:clean($('#pst').value),city:clean($('#pcity').value),state:'GA',zip:clean($('#pzip').value)},false,true))};
+ showSaved();
+ $('#pgo').onclick=()=>run($('#pgo'),'Look up phone',{address:clean($('#pst').value),city:clean($('#pcity').value),state:'GA',zip:clean($('#pzip').value)},false);
+ $('#ngo').onclick=()=>run($('#ngo'),'Look up this person',{first_name:clean($('#nfn').value),last_name:clean($('#nln').value),address:clean($('#nst').value),city:clean($('#ncity').value),state:clean($('#nstate').value).toUpperCase()||'GA',zip:clean($('#nzip').value)},true);
 }
 function show(c,feat){
  pick.clearLayers().addData(feat);const n=c.norm(feat.properties||{});
@@ -294,6 +341,7 @@ function show(c,feat){
  <details><summary>Everything the county lists (${raw.length})</summary><table>${raw.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(clean(v))}</td></tr>`).join('')}</table></details>
  ${n.note?`<p class="note">${esc(n.note)}</p>`:''}<p class="note">Source: ${esc(c.name)} County GIS. County records can lag recent sales by weeks.</p>`;
  $('#phbtn').onclick=()=>phoneForm(n,ll);
+ if(n.st&&cacheGet(store.get(pkey(n))))$('#phbtn').textContent='Show saved owner phone (no charge)';
  $('#cp').onclick=async e=>{try{await navigator.clipboard.writeText(clean(n.pid));e.target.textContent='Copied'}catch(x){e.target.textContent=clean(n.pid)}};
  $('#sheet').classList.add('on');
  if(innerWidth<900){const y=map.latLngToContainerPoint(ll).y,t=Math.round(innerHeight*.22);if(y>innerHeight*.36)map.panBy([0,y-t])}
