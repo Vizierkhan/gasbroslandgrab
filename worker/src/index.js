@@ -88,11 +88,16 @@ export default {
     }
 
     // Send back only what the map shows.
-    const persons = (Array.isArray(data.persons) ? data.persons : []).slice(0, 5).map(p => ({
+    const persons = (Array.isArray(data.persons) ? data.persons : []).slice(0, 12).map(p => ({
       name: clip(p.full_name || [p.first_name, p.last_name].filter(Boolean).join(' '), 80),
       owner: p.property_owner === true,
       deceased: p.deceased === true,
       litigator: p.litigator === true,
+      age: clip(p.age, 4),
+      mail: p.mailing_address && typeof p.mailing_address === 'object'
+        ? [p.mailing_address.street, p.mailing_address.city, p.mailing_address.state, p.mailing_address.zip].map(v => clip(v, 80)).filter(Boolean).join(', ')
+        : '',
+      emails: (Array.isArray(p.emails) ? p.emails : []).slice(0, 3).map(e => clip(e && e.email, 120)).filter(Boolean),
       phones: (Array.isArray(p.phones) ? p.phones : []).slice(0, 6).map(ph => ({
         number: String(ph.number ?? '').replace(/\D/g, '').slice(0, 15),
         type: clip(ph.type, 20),

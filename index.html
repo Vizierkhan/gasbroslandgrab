@@ -74,6 +74,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}td{padding:4px 0;border
 .ph .btn{box-shadow:none;margin-top:12px;height:44px}
 .who{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
 .who b{display:block;font-size:16px}
+.who.main{border:2px solid #e2231a}
+.who .tag{margin-bottom:6px}
 .num{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:6px 0;border-top:1px solid var(--line)}
 .num a{font-weight:700;font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
 .flag{font-size:12px;font-weight:700;padding:2px 8px;border-radius:6px;background:#ffe1d6;color:#8a2400;white-space:nowrap}
@@ -159,10 +161,11 @@ const map=L.map('map',{zoomControl:false,tap:true}).setView([33.6607,-84.4102],1
 L.control.zoom({position:'bottomleft'}).addTo(map);
 const streets=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'});
 const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagery &copy; Esri'});
-let base=streets.addTo(map);
+let base=((()=>{try{return localStorage.getItem('pm_base')}catch(e){return ''}})()==='sat'?sat:streets).addTo(map);
 try{const v=JSON.parse(localStorage.getItem('pm_view')||'null');if(v)map.setView([v.lat,v.lng],v.z)}catch(e){}
 
-const lines=L.geoJSON(null,{style:()=>({color:'#ff6a00',weight:1.5,fill:false,interactive:false})}).addTo(map);
+const lineStyle=()=>base===sat?{color:'#ffe600',weight:2.5,opacity:1,fill:false,interactive:false}:{color:'#ff6a00',weight:1.5,opacity:1,fill:false,interactive:false};
+const lines=L.geoJSON(null,{style:()=>lineStyle()}).addTo(map);
 const pick=L.geoJSON(null,{style:()=>({color:'#141414',weight:3,fillColor:'#ffe600',fillOpacity:.45})}).addTo(map);
 let me=null,ac=null;
 
@@ -207,6 +210,28 @@ const passOK=async p=>{const r=await fetch(RELAY_URL()+'/check',{method:'POST',h
   catch(x){err.textContent='Couldn\u2019t reach the password check. Check your signal.'}
   finally{b.disabled=false;b.textContent='Open'}};
 }
+// Rank the people Tracerfy returns against the county's owner record.
+const CO_WORDS=/\b(LLC|L L C|INC|INCORPORATED|CORP|CORPORATION|CO|COMPANY|TRUST|TRUSTEE|TR|LP|LLP|LTD|PARTNERS|PARTNERSHIP|PROPERTIES|PROPERTY|HOLDINGS|AUTHORITY|CHURCH|MINISTRIES|BANK|ASSN|ASSOC|ASSOCIATION|GROUP|ENTERPRISES?|INVESTMENTS?|REALTY|DEVELOPMENT|VENTURES|CAPITAL|MANAGEMENT|ESTATE|CITY|COUNTY|STATE|HOUSING|FUND|SONS)\b/;
+const nameToks=v=>clean(v).toUpperCase().replace(/[^A-Z0-9 ]/g,' ').split(/\s+/).filter(Boolean);
+const streetKey=v=>{const t=nameToks(String(v).split(',')[0]);return t.length>1&&/^\d/.test(t[0])?t[0]+' '+t[1]:''};
+function rankPeople(ps,owner,mail){
+ const ot=nameToks(owner).filter(t=>!['AND','OF','THE','ETAL','ET','AL','JR','SR','II','III','LLC','INC'].includes(t)),os=new Set(ot);
+ const isCo=CO_WORDS.test(clean(owner).toUpperCase()),mk=streetKey(mail);
+ const scored=ps.map((p,i)=>{const nt=nameToks(p.name);const first=nt[0]||'',last=nt[nt.length-1]||'';let sc=0,why=[];
+  if(last.length>1&&os.has(last)){sc+=30;why.push('name')}
+  if(first.length>1&&os.has(first))sc+=why.includes('name')?20:6;
+  else if(first&&ot.some(t=>t.length===1&&t===first[0])&&os.has(last))sc+=8;
+  if(mk&&streetKey(p.mail)===mk){sc+=25;why.push('mail')}
+  if(p.owner){sc+=15;why.push('owner')}
+  if(p.deceased)sc-=40;
+  sc+=Math.min((p.phones||[]).length,3)*2-i*0.5;
+  return {p,sc,why,last}});
+ scored.sort((a,b)=>b.sc-a.sc);
+ const top=scored[0],rest=scored.slice(1);
+ const fam=rest.filter(x=>x.last&&x.last===top.last),others=rest.filter(x=>!(x.last&&x.last===top.last));
+ const strong=top.why.includes('name')||top.why.includes('mail');
+ return {isCo,top,fam,others,label:!isCo&&strong?'Most likely owner':'Best guess'};
+}
 const fmtPhone=d=>d.length===10?`(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`:d.length===11&&d[0]==='1'?fmtPhone(d.slice(1)):d;
 async function townOf(ll){
  try{const u=new URL('https://nominatim.openstreetmap.org/reverse');Object.entries({format:'jsonv2',lat:ll.lat.toFixed(6),lon:ll.lng.toFixed(6),zoom:18,addressdetails:1}).forEach(([k,v])=>u.searchParams.set(k,v));
@@ -236,9 +261,18 @@ function phoneForm(n,ll){
    if(!saved&&$('#prem')&&$('#prem').checked)store.set('pm_pass',pass);
    const ps=(j.persons||[]).filter(p=>p.phones&&p.phones.length||p.name);
    if(!j.hit||!ps.length){out.innerHTML='<p class="note">No phone number found for this address. You weren\u2019t charged.</p>';return}
-   out.innerHTML=ps.map(p=>`<div class="who"><b>${esc(p.name||'Unnamed')}</b>${p.owner?'<span class="ok">Listed as the owner</span>':''}${p.deceased?' <span class="flag">Listed as deceased</span>':''}
+   const card=(x,tag)=>{const p=x.p;return `<div class="who${tag?' main':''}">${tag?`<span class="tag">${esc(tag)}</span>`:''}<b>${esc(p.name||'Unnamed')}${p.age?` <span class="ok">age ${esc(p.age)}</span>`:''}</b>${p.owner?'<span class="ok">Tracerfy lists them as an owner</span>':''}${p.deceased?' <span class="flag">Listed as deceased</span>':''}
+    ${tag&&x.why.length?`<p class="note" style="margin:2px 0 4px">${esc(['name','mail','owner'].filter(w=>x.why.includes(w)).map(w=>({name:'Name matches the county owner record',mail:'Mailing address matches the county record',owner:'Tracerfy lists them as an owner'})[w]).join('. '))}.</p>`:''}
     ${p.litigator?'<p class="warn">Tracerfy flags this person as someone who has sued over calls or texts. Be careful contacting them.</p>':''}
-    ${(p.phones||[]).map(ph=>`<div class="num"><a href="tel:+1${esc(ph.number.slice(-10))}">${esc(fmtPhone(ph.number))}</a><span class="ok">${esc(ph.type)}</span>${ph.dnc?'<span class="flag">Do Not Call list</span>':''}</div>`).join('')||'<p class="note">No phone numbers.</p>'}</div>`).join('')+'<p class="note">From Tracerfy. Numbers can be out of date. Numbers on the Do Not Call list shouldn\u2019t get sales calls or texts.</p>';
+    ${(p.phones||[]).map(ph=>`<div class="num"><a href="tel:+1${esc(ph.number.slice(-10))}">${esc(fmtPhone(ph.number))}</a><span class="ok">${esc(ph.type)}</span>${ph.dnc?'<span class="flag">Do Not Call list</span>':''}</div>`).join('')||'<p class="note">No phone numbers.</p>'}
+    ${tag&&(p.emails||[]).length?`<p class="note" style="margin:4px 0 0">${p.emails.map(e=>`<a href="mailto:${esc(e)}">${esc(e)}</a>`).join('<br>')}</p>`:''}
+    ${tag&&p.mail?`<p class="note" style="margin:4px 0 0">Mails to ${esc(p.mail)}</p>`:''}</div>`};
+   const rk=rankPeople(ps,n.owner,n.mail);
+   out.innerHTML=(rk.isCo?`<p class="note" style="margin:8px 0 0">The county lists the owner as a company: <b>${esc(clean(n.owner))}</b>. The person below is a best guess at who is behind it.</p>`:'')
+    +card(rk.top,rk.label)
+    +(rk.fam.length?`<h3 style="margin:14px 0 0">Related to them</h3>${rk.fam.map(x=>card(x)).join('')}`:'')
+    +(rk.others.length?`<h3 style="margin:14px 0 0">${rk.fam.length?'Others':'Other people'} tied to this address</h3>${rk.others.map(x=>card(x)).join('')}`:'')
+    +'<p class="note">From Tracerfy. The order is my best guess from the county owner record. Numbers can be out of date. Numbers on the Do Not Call list shouldn’t get sales calls or texts.</p>';
   }catch(e){out.innerHTML='<p class="warn">Couldn\u2019t reach the lookup service. Check your signal and try again.</p>'}
   finally{btn.disabled=false;btn.textContent='Look up phone'}
  };
@@ -302,7 +336,7 @@ $('#loc').onclick=()=>{
   if(me)me.setLatLng(ll);else me=L.marker(ll,{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[16,16]})}).addTo(map);
   map.setView(ll,18);at(ll)},()=>msg('Location is off for this page. Allow location in your browser settings and tap the button again.'),{enableHighAccuracy:true,timeout:12000});
 };
-$('#lay').onclick=()=>{map.removeLayer(base);base=base===streets?sat:streets;base.addTo(map)};
+$('#lay').onclick=()=>{map.removeLayer(base);base=base===streets?sat:streets;base.addTo(map);lines.setStyle(lineStyle());try{localStorage.setItem('pm_base',base===sat?'sat':'')}catch(e){}};
 }
 </script>
 </body>
