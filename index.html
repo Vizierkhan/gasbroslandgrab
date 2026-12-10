@@ -186,7 +186,7 @@ $('#f').onsubmit=async e=>{
  box.innerHTML=(hits.length?hits.slice(0,40).map((h,i)=>{const n=h.c.norm(h.f.properties||{});return `<button data-i="${i}">${esc(clean(n.addr)||clean(n.pid))}<small>${esc(clean(n.owner))} · ${esc(h.c.name)}</small></button>`}).join(''):`<p>Nothing matched. Try fewer words, like the house number and street name only. ${esc(ELSEWHERE)}</p>`)+(down.length?`<p>Not reachable right now: ${esc(down.join(', '))}.</p>`:'');
 };
 $('#res').onclick=e=>{const b=e.target.closest('button[data-i]');if(!b)return;const h=window.__hits[+b.dataset.i];$('#res').innerHTML='';
- if(!h.f.geometry){show(h.c,h.f);return}const g=L.geoJSON(h.f);map.fitBounds(g.getBounds(),{maxZoom:19,padding:[40,40]});show(h.c,h.f)};
+ if(!h.f.geometry){show(h.c,h.f);return}const g=L.geoJSON(h.f);map.fitBounds(g.getBounds(),{maxZoom:18,paddingTopLeft:[40,90],paddingBottomRight:[40,innerWidth<900?Math.round(innerHeight*.6):40]});show(h.c,h.f)};
 
 $('#loc').onclick=()=>{
  if(!navigator.geolocation){msg('This browser can’t share your location.');return}
